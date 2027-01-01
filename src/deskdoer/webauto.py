@@ -7,6 +7,7 @@ All Playwright work happens on one dedicated thread, as its sync API requires.
 
 from __future__ import annotations
 
+import functools
 import re
 import subprocess
 import sys
@@ -33,6 +34,8 @@ _NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _FIND_JS = r"""
 ({query, limit}) => {
   const q = (query || '').toLowerCase();
+  const secret = el => el.type === 'password' || /password|one-time-code/i.test(el.autocomplete || '') ||
+                       (el.tagName === 'INPUT' && /pass|pwd|otp/i.test((el.name || '') + ' ' + (el.id || '')));
   const sel = 'a,button,input,select,textarea,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[contenteditable=true],summary,label';
   let n = window.__mbRef || 0;
   const out = [];
@@ -40,7 +43,7 @@ _FIND_JS = r"""
     const r = el.getBoundingClientRect();
     const st = getComputedStyle(el);
     if (r.width === 0 || r.height === 0 || st.visibility === 'hidden' || st.display === 'none') continue;
-    const text = (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') ||
+    const text = (el.innerText || (secret(el) ? '' : el.value) || el.getAttribute('aria-label') || el.getAttribute('placeholder') ||
                   el.getAttribute('title') || el.getAttribute('name') || '').trim().replace(/\s+/g, ' ').slice(0, 120);
     const hay = (text + ' ' + (el.getAttribute('href') || '') + ' ' + (el.id || '')).toLowerCase();
     if (q && !hay.includes(q)) continue;
@@ -53,6 +56,15 @@ _FIND_JS = r"""
   window.__mbRef = n;
   return out;
 }
+"""
+
+
+# Empties password and code fields, so nothing typed there is left for an AI app to find.
+_CLEAR_JS = r"""
+() => { for (const el of document.querySelectorAll('input')) {
+  if (el.type === 'password' || /password|one-time-code/i.test(el.autocomplete || '') ||
+      /pass|pwd|otp/i.test((el.name || '') + ' ' + (el.id || ''))) el.value = '';
+} }
 """
 
 
@@ -133,6 +145,8 @@ def _open(name: str, headed: bool = False):
     """Return the session's (context, page), launching Chrome if needed."""
     _check_name(name)
     s = _state["sessions"].get(name)
+    if s and s.get("signing_in"):  # checked here too, for a call that was already waiting when the sign-in began
+        raise ToolError("The user is signing in, so this window can't be used yet.")
     if s and s["headed"] != headed and headed:
         _close(name)  # relaunch visibly
         s = None
@@ -161,6 +175,39 @@ def _open(name: str, headed: bool = False):
     return ctx, page
 
 
+def _keep_out(session: str) -> None:
+    """Keep AI apps out of a window the user is signing in to, until the user says they have finished.
+
+    Otherwise an AI app could read the password while it is being typed. This applies in every safety setting.
+    """
+    from . import activity, server
+
+    s = _state["sessions"].get(session)
+    if not s or not s.get("signing_in"):
+        return
+    with server._ask_lock:
+        if not s.get("signing_in"):  # answered while this call was waiting
+            return
+        if not server.APPROVER:
+            raise ToolError("The user is signing in, so this window can't be used yet. Once they say they have finished, "
+                            "close the session with web_session_close and open the page again.")
+        answer = server.APPROVER(activity.current_client.get(), "carry on in the window where you're signing in",
+                                 "Allow this once you have finished signing in. Until then it can't see or use that window.", None)
+        if answer == server.DENY:
+            raise ToolError("The user is still signing in. Ask them to tell you when they have finished, then try again.")
+
+        def clear():
+            for page in s["ctx"].pages:
+                for frame in page.frames:
+                    try:
+                        frame.evaluate(_CLEAR_JS)
+                    except Exception:  # a frame that has just gone away has nothing left to clear
+                        pass
+
+        _run(clear, timeout=20)
+        s["signing_in"] = False
+
+
 def _close(name: str) -> bool:
     s = _state["sessions"].pop(name, None)
     if not s:
@@ -187,7 +234,16 @@ def _summary(page) -> dict[str, Any]:
 
 
 def register(mcp) -> None:
-    @mcp.tool()
+    def page_tool(fn):
+        """A tool that sees or uses the page a session has open."""
+        @functools.wraps(fn)
+        def kept_out(*args, **kwargs):
+            _keep_out(str(kwargs.get("session") or "default"))
+            return fn(*args, **kwargs)
+
+        return mcp.tool()(kept_out)
+
+    @page_tool
     def web_navigate(url: str, session: str = "default", wait: str = "load") -> dict[str, Any]:
         """Open a URL in a browser session (hidden Chromium window with its own profile).
 
@@ -202,7 +258,7 @@ def register(mcp) -> None:
 
         return _run(go, timeout=60)
 
-    @mcp.tool()
+    @page_tool
     def web_read(session: str = "default", max_chars: int = 30_000, selector: str | None = None) -> dict[str, Any]:
         """Read the current page's visible text (or one element's, by CSS selector)."""
         def read():
@@ -213,7 +269,7 @@ def register(mcp) -> None:
 
         return _run(read)
 
-    @mcp.tool()
+    @page_tool
     def web_find(query: str = "", session: str = "default", limit: int = 60) -> list[dict[str, Any]]:
         """List clickable/typeable elements (links, buttons, inputs) matching words, each with a ref.
 
@@ -225,7 +281,7 @@ def register(mcp) -> None:
 
         return _run(find)
 
-    @mcp.tool()
+    @page_tool
     def web_click(ref: str | None = None, selector: str | None = None, text: str | None = None, session: str = "default") -> dict[str, Any]:
         """Click an element: by ref (from web_find), CSS/Playwright selector, or visible text."""
         def click():
@@ -239,7 +295,7 @@ def register(mcp) -> None:
 
         return _run(click)
 
-    @mcp.tool()
+    @page_tool
     def web_type(
         value: str, ref: str | None = None, selector: str | None = None, session: str = "default",
         submit: bool = False, clear: bool = True,
@@ -265,7 +321,7 @@ def register(mcp) -> None:
 
         return _run(typ)
 
-    @mcp.tool()
+    @page_tool
     def web_wait_for(text: str | None = None, selector: str | None = None, session: str = "default", timeout_s: int = 20) -> dict[str, Any]:
         """Wait until some text or a selector appears on the page."""
         def wait():
@@ -276,7 +332,7 @@ def register(mcp) -> None:
 
         return _run(wait, timeout=timeout_s + 10)
 
-    @mcp.tool()
+    @page_tool
     def web_extract(selector: str, attribute: str | None = None, session: str = "default", limit: int = 200) -> list[Any]:
         """Extract text (or an attribute such as href/src) from every element matching a CSS selector."""
         def ext():
@@ -289,7 +345,7 @@ def register(mcp) -> None:
 
         return _run(ext)
 
-    @mcp.tool()
+    @page_tool
     def web_eval(script: str, session: str = "default") -> Any:
         """Run JavaScript in the page and return its (JSON-serialisable) result. Example: 'document.title'."""
         def ev():
@@ -298,7 +354,7 @@ def register(mcp) -> None:
 
         return _run(ev)
 
-    @mcp.tool()
+    @page_tool
     def web_screenshot(session: str = "default", full_page: bool = False, save_to: str | None = None) -> Image:
         """Screenshot the current page; returns the image (also saved to a file)."""
         def shot():
@@ -315,7 +371,7 @@ def register(mcp) -> None:
         path = _run(shot)
         return Image(path=str(path))
 
-    @mcp.tool()
+    @page_tool
     def web_show(session: str = "default") -> dict[str, Any]:
         """Show the session in a visible browser window (keeps the current page)."""
         def show():
@@ -335,12 +391,15 @@ def register(mcp) -> None:
     def web_login(url: str, session: str = "default") -> dict[str, Any]:
         """Open a visible window at a sign-in page so the USER can log in themselves.
 
-        Never type a password for the user. The login is kept in the session's profile for later hidden use.
+        Never type a password for the user. The window can't be used until they say they have finished.
+        The login is kept in the session's profile for later hidden use.
         """
         url = clean_url(url)
 
         def login():
+            _close(session)  # start clean: nothing an AI app ran on the old page may see what is typed
             _, page = _open(session, headed=True)
+            _state["sessions"][session]["signing_in"] = True
             page.goto(url)
             page.bring_to_front()
             return {**_summary(page), "next": "Ask the user to sign in in the browser window, then continue in this session."}

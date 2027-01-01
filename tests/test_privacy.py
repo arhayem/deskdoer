@@ -101,6 +101,42 @@ class Web(unittest.TestCase):
                 self.assertNotRegex(str(e.exception), "TypeError|AssertionError")
 
 
+    def test_ai_apps_are_kept_out_while_you_sign_in(self):
+        everything = {"web_navigate": {"url": "https://news.example"}, "web_read": {}, "web_find": {}, "web_click": {"text": "a"},
+                      "web_type": {"value": "a", "selector": "a"}, "web_wait_for": {"text": "a"}, "web_extract": {"selector": "a"},
+                      "web_eval": {"script": "1"}, "web_screenshot": {}, "web_show": {}}
+        others = {"web_login", "web_session_list", "web_session_close", "web_session_delete"}
+        self.assertEqual(set(self.web), set(everything) | others, "a new web tool has to be kept out too")
+        session = webauto._state["sessions"]["default"]
+        session.update(signing_in=True, ctx=mock.Mock(pages=[]))
+        config(services={"web": True}, options={"strict": False})  # even when everything is allowed
+        for name, args in everything.items():
+            self.asked.clear()
+            with self.assertRaises(common.ToolError, msg=name) as e:
+                self.web[name](**args)
+            self.assertIn("still signing in", str(e.exception), name)
+            self.assertEqual(len(self.asked), 1, name)
+            self.assertIsNone(self.asked[0][2], "it can't be allowed for 15 minutes")
+        self.assertEqual(self.went, [], "nothing touched the window")
+
+        server.APPROVER = None
+        with self.assertRaisesRegex(common.ToolError, "signing in"):
+            self.web["web_find"]()
+        self.assertEqual(self.went, [])
+
+    def test_you_say_when_you_have_finished_signing_in(self):
+        frame = mock.Mock()
+        session = webauto._state["sessions"]["default"]
+        session.update(signing_in=True, ctx=mock.Mock(pages=[mock.Mock(frames=[frame])]))
+        config(services={"web": True})
+        self.answer = server.ONCE
+        for _ in range(2):
+            with self.assertRaisesRegex(common.ToolError, "stopped before the network"):
+                self.web["web_find"]()
+        self.assertEqual(len(self.asked), 1, "asked once")
+        frame.evaluate.assert_called_once_with(webauto._CLEAR_JS)
+
+
 class Records(unittest.TestCase):
     def rows(self):
         c = sqlite3.connect(activity.DB)

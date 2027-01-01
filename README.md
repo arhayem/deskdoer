@@ -48,7 +48,7 @@ Whatever you choose:
 - **Deleting, sending a text and running a shortcut** are asked about every time in Ask first. Files only ever go to the Bin.
 - **Out of reach:** hidden files, your Library folder (iCloud Drive and other cloud folders are fine), system files, and Deskdoer's own settings and code.
 - **Web pages are asked about by website,** because an address can carry information out. The question shows the site's real name first, then the whole address.
-- **It never types passwords.** To sign in to a website, you type into a window it opens.
+- **It never types passwords.** To sign in to a website, you type into a window it opens, and AI apps are kept out of that window until you say you've finished.
 - **Only programs on this Mac with the access key can connect.** It listens on 127.0.0.1 only.
 - **Records hold names only.** The activity list and technical log keep the tool, the AI app, the time and a word for the outcome. They never hold what was asked, what was found, file names or error messages.
 - **No account, and nothing is collected.** Mail, web pages, Todoist, weather ([Open-Meteo](https://open-meteo.com)) and stocks (Yahoo) go straight to those services. Checking for a new version asks GitHub, only when you choose it.
