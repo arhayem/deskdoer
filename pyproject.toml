@@ -1,7 +1,7 @@
 [project]
 name = "deskdoer"
 version = "0.1.0"
-description = "A Mac menu bar app that lets AI apps use your calendar, mail, notes, files and more, only as far as you allow"
+description = "Lets AI use your Mac, only as far as you allow. A menu bar app and local MCP server for Claude, Cursor and VS Code: calendar, mail, notes, files and more"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

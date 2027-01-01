@@ -1,6 +1,8 @@
 # Deskdoer
 
-A Mac menu bar app that lets AI apps such as Claude use your calendar, mail, notes, files and more, only as far as you allow.
+**Lets AI use your Mac, only as far as you allow.**
+
+Deskdoer is a Mac menu bar app and local MCP server. It lets AI apps such as Claude Desktop, Claude Code, Cursor and VS Code use your calendar, mail, notes, files and more.
 
 **It asks before anything changes.** By default an AI app can look things up, but adding, changing, moving or opening a web page brings up a question first, and no answer means no.
 
@@ -93,7 +95,13 @@ An app that still needs something says so in amber, with a button that takes you
 | Calendar, Reminders, Contacts | macOS asks when you press **Allow** |
 | Notes, Music, OmniFocus | Automation, asked the first time an AI app uses them |
 | Messages | Full Disk Access, switched on by hand |
-| Screenshots | Screen Recording, switched on by hand |
+| Screenshots | Screen Recording, switched on by hand (see below) |
+
+**To allow screenshots:**
+
+1. Open **System Settings → Privacy & Security → Screen & System Audio Recording**.
+2. If Deskdoer isn't in the list, click **+**, press **Cmd+Shift+G**, paste `~/Applications/Deskdoer.app` and click **Open**. It's in the Applications folder inside your home folder, not the one in the Finder sidebar.
+3. Switch Deskdoer on, and choose **Quit & Reopen** if macOS asks.
 
 **Mail** needs an app-specific password from your mail provider, kept in your login keychain. For Proton, use Proton Mail Bridge. **Web browser** downloads its own browser (about 150 MB).
 
