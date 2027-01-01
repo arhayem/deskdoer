@@ -111,6 +111,7 @@ An app that still needs something says so in amber, with a button that takes you
 - Text in an email or on a web page can try to trick an AI app. The questions are there for that, so read them, and be careful with **Allow** and the 15-minute choices.
 - If you allow a website for 15 minutes, that site receives whatever the AI app opens or types there. **Run its own code** on a page is asked about separately, because such code can contact any site.
 - When Claude Code is connected, its own command-line tool is given the access key, so other programs on your Mac could see the key for a moment.
+- Deskdoer controls what goes through Deskdoer. A program that already runs as you, including an AI app you let run any command in Terminal, can go around it: it could read Deskdoer's settings and access key, and the mail password or Todoist token saved in your keychain. Use an app-specific password, which you can cancel at any time, and be careful which commands you allow.
 - Questions close after 2 minutes, so anything running while you're away can't make changes in Ask first.
 - The app isn't checked by Apple, which is why you build it on your own Mac.
 
